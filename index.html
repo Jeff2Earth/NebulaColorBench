@@ -1457,11 +1457,11 @@ canvas#hist { width: 100%; height: 90px; display: block; background: var(--void)
           <button type="button" data-stars="remove" aria-pressed="false">Remove</button>
         </div>
         <div id="starCtl" hidden style="display:grid;gap:10px">
-          <div class="row"><label for="starSize">Star size</label><input type="range" id="starSize" min="1" max="16" step="1" value="7"><output id="starSizeO"></output></div>
+          <div class="row"><label for="starSize">Star size</label><input type="range" id="starSize" min="2" max="40" step="1" value="12"><output id="starSizeO"></output></div>
           <div class="row"><label for="starSens">Sensitivity</label><input type="range" id="starSens" min="0" max="1" step="0.01" value="0.6"><output id="starSensO"></output></div>
           <label class="check"><input type="checkbox" id="protGal" checked> Protect galaxy cores</label>
         </div>
-        <p class="hint" id="starHint">Remove fills each star in from the nebula around it. Reduce fades stars so the nebula stands out. Raise Star size until the biggest stars disappear. Protect galaxy cores keeps the bright centers of galaxies like M32 and M110. The galaxy presets turn it on and the nebula presets turn it off. On a pure nebula, leaving it off removes the biggest stars more cleanly.</p>
+        <p class="hint" id="starHint">Star size is the widest star to remove, measured in your image's own pixels. Stars bigger than that are left completely untouched. Start at 2–4 for just the pinpoint stars. Remove fills each star in from the nebula around it. Reduce fades stars so the nebula stands out. Raise Star size until the biggest stars disappear. Protect galaxy cores keeps the bright centers of galaxies like M32 and M110. The galaxy presets turn it on and the nebula presets turn it off. On a pure nebula, leaving it off removes the biggest stars more cleanly.</p>
       </div>
 
       <div class="step">
@@ -1501,7 +1501,7 @@ canvas#hist { width: 100%; height: 90px; display: block; background: var(--void)
   const $ = id => document.getElementById(id);
   const cv = $("cv"), ctx = cv.getContext("2d");
   const PREVIEW_MAX = 1800;
-  const DEFAULTS = { bgAmt: 1, gR: 1, gG: 1, gB: 1, scnrM: "avg", scnr: 0.85, teal: 0.7, tealSat: 1.3, haG: 1, o3G: 1.6, o3Hue: 0.5, starSize: 7, starSens: 0.6, target: 0.17, black: 0.9, sat: 1.25 };
+  const DEFAULTS = { bgAmt: 1, gR: 1, gG: 1, gB: 1, scnrM: "avg", scnr: 0.85, teal: 0.7, tealSat: 1.3, haG: 1, o3G: 1.6, o3Hue: 0.5, starSize: 12, starSens: 0.6, target: 0.17, black: 0.9, sat: 1.25 };
   const PRESETS = {
     uvir:     { prot: true, mode: "rgb", v: { bgAmt: 1, scnrM: "avg", scnr: 0.5, teal: 0.4, tealSat: 1.0, sat: 1.2 },
                 hint: "Broadband: Auto from stars sets white balance, light green removal." },
@@ -1540,7 +1540,7 @@ canvas#hist { width: 100%; height: 90px; display: block; background: var(--void)
     sliders.forEach(k => {
       const v = parseFloat($(k).value);
       $(k + "O").textContent = (k === "bgAmt" || k === "scnr" || k === "teal" || k === "starSens") ? Math.round(v * 100) + "%"
-        : k === "starSize" ? v + " px"
+        : k === "starSize" ? "≤" + v + " px"
         : k === "o3Hue" ? (v < 0.35 ? "green" : v > 0.65 ? "blue" : "teal") : v.toFixed(2);
     });
     $("starCtl").hidden = STARS === "keep";
@@ -1627,20 +1627,23 @@ canvas#hist { width: 100%; height: 90px; display: block; background: var(--void)
   }
 
   /* ---------- star removal (morphological opening + feathered mask) ---------- */
-  function minMax1D(src, dst, n, stride, off, r, isMax, buf, g, hh) {
-    const k = 2 * r + 1, N = n + 2 * r;
-    for (let i = 0; i < N; i++) { const j = i - r < 0 ? 0 : i - r >= n ? n - 1 : i - r; buf[i] = src[off + j * stride]; }
+  // sliding min/max over a window of k pixels starting a pixels before each pixel (O(1) per pixel)
+  function minMax1D(src, dst, n, stride, off, k, a, isMax, buf, g, hh) {
+    const N = n + k - 1;
+    for (let i = 0; i < N; i++) { const j = i - a < 0 ? 0 : i - a >= n ? n - 1 : i - a; buf[i] = src[off + j * stride]; }
     for (let i = 0; i < N; i++) g[i] = (i % k === 0) ? buf[i] : (isMax ? (g[i-1] > buf[i] ? g[i-1] : buf[i]) : (g[i-1] < buf[i] ? g[i-1] : buf[i]));
     for (let i = N - 1; i >= 0; i--) hh[i] = (i === N - 1 || (i + 1) % k === 0) ? buf[i] : (isMax ? (hh[i+1] > buf[i] ? hh[i+1] : buf[i]) : (hh[i+1] < buf[i] ? hh[i+1] : buf[i]));
-    for (let i = 0; i < n; i++) { const a = hh[i], b = g[i + 2 * r]; dst[off + i * stride] = isMax ? (a > b ? a : b) : (a < b ? a : b); }
+    for (let i = 0; i < n; i++) { const x = hh[i], y = g[i + k - 1]; dst[off + i * stride] = isMax ? (x > y ? x : y) : (x < y ? x : y); }
   }
-  function minMax2D(src, w, h, r, isMax) {
-    const tmp = new Float32Array(w * h), out = new Float32Array(w * h), L = Math.max(w, h) + 2 * r + 2;
+  function minMax2D(src, w, h, k, a, isMax) {
+    if (k <= 1) return src;
+    const tmp = new Float32Array(w * h), out = new Float32Array(w * h), L = Math.max(w, h) + k + 2;
     const buf = new Float32Array(L), g = new Float32Array(L), hh = new Float32Array(L);
-    for (let y = 0; y < h; y++) minMax1D(src, tmp, w, 1, y * w, r, isMax, buf, g, hh);
-    for (let x = 0; x < w; x++) minMax1D(tmp, out, h, w, x, r, isMax, buf, g, hh);
+    for (let y = 0; y < h; y++) minMax1D(src, tmp, w, 1, y * w, k, a, isMax, buf, g, hh);
+    for (let x = 0; x < w; x++) minMax1D(tmp, out, h, w, x, k, a, isMax, buf, g, hh);
     return out;
   }
+  const growR = (src, w, h, rho) => rho < 1 ? src : minMax2D(src, w, h, 2 * rho + 1, rho, true);
   function boxBlur(src, w, h, r) {
     if (r < 1) return src;
     const tmp = new Float32Array(w * h), out = new Float32Array(w * h), k = 2 * r + 1;
@@ -1652,50 +1655,72 @@ canvas#hist { width: 100%; height: 90px; display: block; background: var(--void)
       for (let y = 0; y < h; y++) { out[y * w + x] = s / k; s += tmp[Math.min(h - 1, y + r + 1) * w + x] - tmp[Math.max(0, y - r) * w + x]; } }
     return out;
   }
-  function starless(img, r, sens, strength, protect) {
+  // k = widest star to remove, in pixels of the image being processed (2 = finest)
+  function starless(img, k, sens, strength, protect) {
     const w = img.w, h = img.h, n = w * h, out = makeImg(w, h);
-    const opened = ["r", "g", "b"].map(c => minMax2D(minMax2D(img[c], w, h, r, false), w, h, r, true));
+    k = Math.max(2, Math.round(k));
+    const a = (k - 1) >> 1, r = (k - 1) / 2, ri = Math.max(1, Math.round(r)), fine = k <= 2;
+    // opening: erase anything narrower than k, keep wider structure
+    const opened = ["r", "g", "b"].map(c => minMax2D(minMax2D(img[c], w, h, k, a, false), w, h, k, k - 1 - a, true));
     const fill = opened.map(o => boxBlur(o, w, h, Math.max(1, Math.round(r * 0.75))));
     const d = new Float32Array(n);
     for (let i = 0; i < n; i++) { const v = (img.r[i] + img.g[i] + img.b[i] - fill[0][i] - fill[1][i] - fill[2][i]) / 3; d[i] = v > 0 ? v : 0; }
-    // noise floor: median of the residual, from a sample
     const samp = []; for (let i = 0; i < n; i += Math.max(1, (n / 20000) | 0)) samp.push(d[i]);
-    samp.sort((a, b) => a - b);
+    samp.sort((x, y) => x - y);
     const t0 = Math.max(1e-5, samp[samp.length >> 1] * (7 - 6 * sens));
     let m = new Float32Array(n);
     for (let i = 0; i < n; i++) { const v = (d[i] - t0) / t0; m[i] = v <= 0 ? 0 : v >= 1 ? 1 : v; }
+    const oL = new Float32Array(n), Lm = new Float32Array(n);
+    for (let i = 0; i < n; i++) { oL[i] = (opened[0][i] + opened[1][i] + opened[2][i]) / 3; Lm[i] = (img.r[i] + img.g[i] + img.b[i]) / 3; }
+    // hard size cut-off: measure every detected star once more with a window twice as wide.
+    // A star that fits the size limit loses about the same amount both times; a bigger star only had
+    // its tip trimmed by the small window, so it loses far more with the wide one. Those are left untouched.
+    {
+      const k2 = 2 * k + 1, a2 = k;
+      const o2 = minMax2D(minMax2D(Lm, w, h, k2, a2, false), w, h, k2, a2, true);
+      const lab = new Int32Array(n), stack = new Int32Array(n);
+      let comp = 0;
+      for (let s0 = 0; s0 < n; s0++) {
+        if (m[s0] <= 0 || lab[s0]) continue;
+        comp++; let sp = 0, best = s0, bestD = -1; stack[sp++] = s0; lab[s0] = comp;
+        const members = [];
+        while (sp) {
+          const i = stack[--sp]; members.push(i);
+          const dv = Lm[i] - oL[i]; if (dv > bestD) { bestD = dv; best = i; }
+          const x = i % w, y = (i / w) | 0;
+          for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+            const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+            const j = yy * w + xx; if (m[j] > 0 && !lab[j]) { lab[j] = comp; stack[sp++] = j; }
+          }
+        }
+        const d1 = Lm[best] - oL[best], d2 = Lm[best] - o2[best];
+        if (d2 > 0 && d1 / d2 < 0.6) for (const i of members) m[i] = 0;   // bigger than the limit: leave it alone
+      }
+    }
     if (protect) {
-      // galaxy-core guard: a star sits on flat sky or nebula, a galaxy core sits on a glow that rises toward it.
-      // Measure that dome in the star-free image and keep anything sitting on top of one.
-      const oL = new Float32Array(n);
-      for (let i = 0; i < n; i++) oL[i] = (opened[0][i] + opened[1][i] + opened[2][i]) / 3;
-      const R2 = 3 * r + 4, ring = boxBlur(boxBlur(oL, w, h, R2), w, h, R2);
-      // pixel noise, independent of star size: spread of the fine-detail layer
-      const Lm = new Float32Array(n); for (let i = 0; i < n; i++) Lm[i] = (img.r[i] + img.g[i] + img.b[i]) / 3;
+      const R2 = 3 * ri + 4, ring = boxBlur(boxBlur(oL, w, h, R2), w, h, R2);
       const Lb = boxBlur(Lm, w, h, 1), hs = [];
       for (let i = 0; i < n; i += Math.max(1, (n / 20000) | 0)) hs.push(Math.abs(Lm[i] - Lb[i]));
-      hs.sort((a, b) => a - b);
+      hs.sort((x, y) => x - y);
       const nz = Math.max(1e-5, hs[hs.length >> 1] * 1.5);
-      // a galaxy core is the peak of a glow that keeps rising toward it: highest point nearby,
-      // well above the ring around it, and higher again than a wider ring
-      const peak = minMax2D(oL, w, h, r + 3, true);
+      const peak = growR(oL, w, h, ri + 3);
       const ring2 = boxBlur(boxBlur(oL, w, h, 2 * R2), w, h, 2 * R2);
       let pm = new Float32Array(n);
       for (let i = 0; i < n; i++) {
-        if (oL[i] < peak[i] - nz) continue;                    // not the top of its glow
+        if (oL[i] < peak[i] - nz) continue;
         const d1 = oL[i] - ring[i], d2 = ring[i] - ring2[i];
-        if (d2 <= 0) continue;                                  // glow doesn't keep rising toward the point
-        const v = (d1 / nz - 5) / 5, c = (d1 / (oL[i] - ring2[i] + 1e-6) - 0.35) / 0.2;
-        const e = (d2 / (d1 + 1e-6) - 0.08) / 0.1;            // a galaxy's glow stretches far; a big star's halo doesn't
+        if (d2 <= 0) continue;
+        const v = (d1 / nz - 5) / 5, c = (d1 / (oL[i] - ring2[i] + 1e-6) - 0.35) / 0.2, e = (d2 / (d1 + 1e-6) - 0.08) / 0.1;
         pm[i] = Math.max(0, Math.min(1, v)) * Math.max(0, Math.min(1, c)) * Math.max(0, Math.min(1, e));
       }
-      pm = boxBlur(minMax2D(pm, w, h, r + 2, true), w, h, 1);
+      pm = boxBlur(growR(pm, w, h, ri + 2), w, h, 1);
       for (let i = 0; i < n; i++) m[i] *= 1 - pm[i];
     }
-    m = boxBlur(minMax2D(m, w, h, Math.max(1, Math.ceil(r / 2)), true), w, h, 1);   // grow over halos, then feather
-    // fill each star from the real pixels around it (normalized convolution), so brightness and texture match
+    // grow over halos (not at the finest size, so neighbours stay untouched), then feather
+    { const g = growR(m, w, h, fine ? 0 : Math.max(1, Math.ceil(r / 2))), bl = boxBlur(g, w, h, 1);
+      m = new Float32Array(n); for (let i = 0; i < n; i++) m[i] = g[i] > bl[i] ? g[i] : bl[i]; }   // full strength on the star, soft edge outside it
     const keep = new Float32Array(n); for (let i = 0; i < n; i++) keep[i] = 1 - m[i];
-    const R = r + 2, blur2 = a => boxBlur(boxBlur(a, w, h, R), w, h, R);
+    const R = ri + 2, blur2 = x => boxBlur(boxBlur(x, w, h, R), w, h, R);
     const wsum = blur2(keep);
     const inpaint = ["r", "g", "b"].map((c, ci) => {
       const t = new Float32Array(n), src = img[c];
@@ -1705,20 +1730,23 @@ canvas#hist { width: 100%; height: 90px; display: block; background: var(--void)
       return t;
     });
     for (let i = 0; i < n; i++) {
-      const a = m[i] * strength, b = 1 - a;
-      out.r[i] = img.r[i] * b + Math.min(img.r[i], inpaint[0][i]) * a;
-      out.g[i] = img.g[i] * b + Math.min(img.g[i], inpaint[1][i]) * a;
-      out.b[i] = img.b[i] * b + Math.min(img.b[i], inpaint[2][i]) * a;
+      const al = m[i] * strength, b = 1 - al;
+      out.r[i] = img.r[i] * b + Math.min(img.r[i], inpaint[0][i]) * al;
+      out.g[i] = img.g[i] * b + Math.min(img.g[i], inpaint[1][i]) * al;
+      out.b[i] = img.b[i] * b + Math.min(img.b[i], inpaint[2][i]) * al;
     }
     return out;
   }
+  // Star size slider is the widest star to remove in the ORIGINAL image's pixels
+  const prevScale = () => (SRC && PREV) ? SRC.w / PREV.w : 1;
+  const kFor = (scale) => Math.max(2, Math.round(+$("starSize").value / scale));
   let SL = { key: "", img: null };
   function previewBase() {
     if (STARS === "keep") return PREV;
-    const r = +$("starSize").value, sens = +$("starSens").value, st = STARS === "remove" ? 1 : 0.65;
+    const k = kFor(prevScale()), sens = +$("starSens").value, st = STARS === "remove" ? 1 : 0.65;
     const pg = $("protGal").checked;
-    const key = [PREV.w, PREV.h, r, sens, st, pg].join("|");
-    if (SL.key !== key || SL.src !== PREV) SL = { key, src: PREV, img: starless(PREV, r, sens, st, pg) };
+    const key = [PREV.w, PREV.h, k, sens, st, pg].join("|");
+    if (SL.key !== key || SL.src !== PREV) SL = { key, src: PREV, img: starless(PREV, k, sens, st, pg) };
     return SL.img;
   }
 
@@ -2012,8 +2040,7 @@ canvas#hist { width: 100%; height: 90px; display: block; background: var(--void)
     let base = SRC;
     if (STARS !== "keep") {
       $("busy").textContent = "Removing stars…"; await new Promise(r => setTimeout(r, 30));
-      const f = SRC.w / PREV.w;
-      base = starless(SRC, Math.max(1, Math.round(+$("starSize").value * f)), +$("starSens").value, STARS === "remove" ? 1 : 0.65, $("protGal").checked);
+      base = starless(SRC, kFor(1), +$("starSens").value, STARS === "remove" ? 1 : 0.65, $("protGal").checked);
     }
     const res = processImg(base, P(), false), c = document.createElement("canvas");
     c.width = SRC.w; c.height = SRC.h; c.getContext("2d").putImageData(new ImageData(res.data, SRC.w, SRC.h), 0, 0);
