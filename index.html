@@ -1277,6 +1277,33 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .row.b label { color: var(--ch-b); } .row.b input { accent-color: var(--ch-b); }
 select { font: 13px var(--font-body); color: var(--fg); background: var(--panel-2); border: 1px solid var(--line); border-radius: 5px; padding: 5px 8px; }
 .btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.preset { display: grid; gap: 6px; }
+.preset select { width: 100%; font-size: 14px; padding: 8px 10px; }
+.preset .k { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+.seg { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
+.seg.seg3 { grid-template-columns: 1fr 1fr 1fr; }
+.seg button { border: 0; border-radius: 0; background: var(--panel-2); color: var(--muted); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: #1a0a0d; }
+.row.ha label { color: var(--ch-r); } .row.ha input { accent-color: var(--ch-r); }
+.row.o3 label { color: #4fd1c5; } .row.o3 input { accent-color: #4fd1c5; }
+/* touch screens: sliders are locked; tap a row to edit it in a pop-up */
+@media (pointer: coarse) {
+  .row:has(input[type="range"]) { cursor: pointer; padding: 4px 0; }
+  .row input[type="range"] { pointer-events: none; }
+  .row:has(input[type="range"]) output { background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px; padding: 3px 4px; text-align: center; }
+}
+.sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.35); z-index: 50; display: grid; align-items: end; justify-items: center; }
+.sheet { width: min(560px, 100%); background: var(--panel); border: 1px solid var(--line); border-radius: 12px 12px 0 0;
+  padding: 18px max(18px, env(safe-area-inset-left, 0px)) calc(18px + env(safe-area-inset-bottom, 0px)) max(18px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 14px; }
+.sheet-prev { width: 100%; max-height: 42vh; object-fit: contain; background: #000; border: 1px solid var(--line); border-radius: 6px; display: block; }
+.sheet h3 { margin: 0; font-size: 15px; font-weight: 600; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.sheet h3 output { font-family: var(--font-mono); font-size: 20px; color: var(--accent); font-variant-numeric: tabular-nums; }
+.sheet input[type="range"] { width: 100%; height: 36px; accent-color: var(--accent); }
+.sheet .nudge { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 8px; }
+.sheet .nudge button { font-size: 16px; padding: 10px 0; font-family: var(--font-mono); }
+.sheet .acts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.sheet .acts button { font-size: 15px; padding: 11px 0; }
 .check { display: flex; gap: 8px; align-items: center; font-size: 13px; }
 .check input { accent-color: var(--accent); }
 canvas#hist { width: 100%; height: 90px; display: block; background: var(--void); border-radius: 4px; border: 1px solid var(--line); }
@@ -1336,7 +1363,26 @@ canvas#hist { width: 100%; height: 90px; display: block; background: var(--void)
 
     <aside class="rail">
       <div class="step">
-        <h2><span class="n">00</span>Input</h2>
+        <h2><span class="n">00</span>Filter &amp; input</h2>
+        <div class="preset">
+          <label class="k" for="preset">Filter preset</label>
+          <select id="preset">
+            <option value="uvir">UV/IR cut · galaxies, clusters</option>
+            <option value="lpro">Optolong L-Pro · galaxies &amp; nebulae under light pollution</option>
+            <option value="triband">Antlia Triband RGB Ultra II · nebulae</option>
+            <option value="lext_hoo">Optolong L-eXtreme · HOO palette</option>
+            <option value="lext_rgb">Optolong L-eXtreme · natural color</option>
+            <option value="custom">Custom (keep my settings)</option>
+          </select>
+          <p class="hint" id="presetHint"></p>
+        </div>
+        <div class="preset">
+          <span class="k">Color mode</span>
+          <div class="seg" role="group" aria-label="Color mode">
+            <button type="button" id="modeRgb" aria-pressed="true">RGB color</button>
+            <button type="button" id="modeHoo" aria-pressed="false">HOO dual-band</button>
+          </div>
+        </div>
         <label class="check"><input type="checkbox" id="linear" checked> Image is linear (straight from the stacker, not stretched)</label>
         <div class="row" id="patRow">
           <label for="pat">Bayer pattern</label>
@@ -1352,7 +1398,7 @@ canvas#hist { width: 100%; height: 90px; display: block; background: var(--void)
         <p class="hint">Measures the sky level in each channel and evens them out, which removes the green or brown tint in empty sky.</p>
       </div>
 
-      <div class="step">
+      <div class="step" id="stepBal">
         <h2><span class="n">02</span>Channel balance</h2>
         <div class="row r"><label for="gR">Red gain</label><input type="range" id="gR" min="0.2" max="3" step="0.01" value="1"><output id="gRO"></output></div>
         <div class="row g"><label for="gG">Green gain</label><input type="range" id="gG" min="0.2" max="3" step="0.01" value="1"><output id="gGO"></output></div>
@@ -1365,7 +1411,16 @@ canvas#hist { width: 100%; height: 90px; display: block; background: var(--void)
         <p class="hint">“From stars” assumes the average star is white, which keeps the nebula’s real red. “Gray world” forces the whole frame neutral and can mute Hα.</p>
       </div>
 
-      <div class="step">
+      <div class="step" id="stepHoo" hidden>
+        <h2><span class="n">02</span>HOO mix</h2>
+        <div class="row ha"><label for="haG">Hα strength</label><input type="range" id="haG" min="0.2" max="3" step="0.01" value="1"><output id="haGO"></output></div>
+        <div class="row o3"><label for="o3G">OIII strength</label><input type="range" id="o3G" min="0.2" max="5" step="0.01" value="1.6"><output id="o3GO"></output></div>
+        <div class="row o3"><label for="o3Hue">OIII color</label><input type="range" id="o3Hue" min="0" max="1" step="0.01" value="0.5"><output id="o3HueO"></output></div>
+        <div class="btns"><button type="button" id="autoHoo">Auto match Hα / OIII</button></div>
+        <p class="hint">Hα comes from the red pixels and OIII from the green and blue pixels, then they're mapped red = Hα, green and blue = OIII. OIII is usually much fainter, so Auto match raises it to sit level with Hα. OIII color runs from green-teal (left) through teal to blue (right).</p>
+      </div>
+
+      <div class="step" id="stepScnr">
         <h2><span class="n">03</span>Green removal (SCNR)</h2>
         <div class="row"><label for="scnrM">Method</label>
           <select id="scnrM">
@@ -1379,14 +1434,28 @@ canvas#hist { width: 100%; height: 90px; display: block; background: var(--void)
       </div>
 
       <div class="step">
-        <h2><span class="n">04</span>Stretch</h2>
+        <h2><span class="n">04</span>Stars</h2>
+        <div class="seg seg3" role="group" aria-label="Stars">
+          <button type="button" data-stars="keep" aria-pressed="true">Keep</button>
+          <button type="button" data-stars="reduce" aria-pressed="false">Reduce</button>
+          <button type="button" data-stars="remove" aria-pressed="false">Remove</button>
+        </div>
+        <div id="starCtl" hidden style="display:grid;gap:10px">
+          <div class="row"><label for="starSize">Star size</label><input type="range" id="starSize" min="1" max="16" step="1" value="7"><output id="starSizeO"></output></div>
+          <div class="row"><label for="starSens">Sensitivity</label><input type="range" id="starSens" min="0" max="1" step="0.01" value="0.6"><output id="starSensO"></output></div>
+        </div>
+        <p class="hint" id="starHint">Remove fills each star in from the nebula around it. Reduce fades stars so the nebula stands out. Raise Star size until the biggest stars disappear. If small galaxies or bright knots start vanishing, lower it.</p>
+      </div>
+
+      <div class="step">
+        <h2><span class="n">05</span>Stretch</h2>
         <div class="row" id="targetRow"><label for="target">Brightness</label><input type="range" id="target" min="0.04" max="0.4" step="0.005" value="0.17"><output id="targetO"></output></div>
         <div class="row"><label for="black">Black point</label><input type="range" id="black" min="0" max="0.98" step="0.005" value="0.9"><output id="blackO"></output></div>
         <p class="hint" id="stretchHint">A linked midtones stretch, so it brightens without shifting color.</p>
       </div>
 
       <div class="step">
-        <h2><span class="n">05</span>Saturation</h2>
+        <h2><span class="n">06</span>Saturation</h2>
         <div class="row"><label for="sat">Saturation</label><input type="range" id="sat" min="0" max="2.5" step="0.01" value="1.25"><output id="satO"></output></div>
       </div>
 
@@ -1400,6 +1469,10 @@ canvas#hist { width: 100%; height: 90px; display: block; background: var(--void)
     <h3>Recommended order</h3>
     <p><b>ASIAIR JPG workflow:</b> open the stacked, stretched JPG. The tool detects it as already stretched, then background neutralization and <b>Auto from stars</b> make the first pass. Raise SCNR until the stars and sky look neutral, and adjust the black point to taste. For targets with real OIII (Veil, Ring, Dumbbell), switch to <b>Maximum neutral</b> so the teal survives.</p>
     <p>JPG is 8-bit and the color is already baked in by the stretch, so heavy corrections can show banding. If you want more headroom later, save the stack as a FITS file as well and open that here instead.</p>
+    <h3>Filter presets</h3>
+    <p><b>UV/IR cut</b> keeps natural star and galaxy color with light green removal. <b>L-Pro</b> is still broadband, so it balances from the stars like UV/IR cut, with a bit more green removal for the skyglow gaps it leaves. <b>Triband RGB Ultra II</b> uses gentler Maximum-neutral SCNR with strong teal protection. <b>L-eXtreme HOO</b> splits the dual-band signal into Hα and OIII and maps it red/teal. <b>L-eXtreme natural color</b> keeps the camera's own colors and barely touches green, because with this filter green is real OIII signal. A preset only sets the sliders, so adjust anything afterward.</p>
+    <h3>Star removal</h3>
+    <p>This is a classic shape-based method: anything smaller than <b>Star size</b> that stands out from its surroundings gets filled in from the nebula around it. It runs offline and works well for small and medium stars. Very bright stars with big halos or diffraction spikes can leave faint rings. Raise Star size for those, or use <b>Reduce</b>. Dedicated AI tools like StarNet go further when you need a perfectly clean starless image.</p>
     <h3>File support</h3>
     <p>FITS (8, 16, 32-bit int or float; RGB cubes or raw Bayer), TIFF (8, 16, 32-bit, including float), PNG and JPEG. Browsers read PNG as 8-bit, so use FITS or TIFF to keep the full dynamic range. Your files never leave this computer.</p>
   </section>
@@ -1411,17 +1484,34 @@ canvas#hist { width: 100%; height: 90px; display: block; background: var(--void)
   const $ = id => document.getElementById(id);
   const cv = $("cv"), ctx = cv.getContext("2d");
   const PREVIEW_MAX = 1400;
-  const DEFAULTS = { bgAmt: 1, gR: 1, gG: 1, gB: 1, scnrM: "avg", scnr: 0.85, teal: 0.7, tealSat: 1.3, target: 0.17, black: 0.9, sat: 1.25 };
+  const DEFAULTS = { bgAmt: 1, gR: 1, gG: 1, gB: 1, scnrM: "avg", scnr: 0.85, teal: 0.7, tealSat: 1.3, haG: 1, o3G: 1.6, o3Hue: 0.5, starSize: 7, starSens: 0.6, target: 0.17, black: 0.9, sat: 1.25 };
+  const PRESETS = {
+    uvir:     { mode: "rgb", v: { bgAmt: 1, scnrM: "avg", scnr: 0.5, teal: 0.4, tealSat: 1.0, sat: 1.2 },
+                hint: "Broadband: Auto from stars sets white balance, light green removal." },
+    lpro:     { mode: "rgb", v: { bgAmt: 1, scnrM: "avg", scnr: 0.6, teal: 0.6, tealSat: 1.1, sat: 1.25 },
+                hint: "Broadband light-pollution filter: stars set white balance, moderate green removal." },
+    triband:  { mode: "rgb", v: { bgAmt: 1, scnrM: "max", scnr: 0.75, teal: 0.85, tealSat: 1.3, sat: 1.3 },
+                hint: "Removes the RGGB green cast while keeping teal OIII cores." },
+    lext_hoo: { mode: "hoo", v: { bgAmt: 1, haG: 1, o3Hue: 0.5, sat: 1.3 },
+                hint: "Dual-band split: Hα to red, OIII to teal. OIII strength is auto-matched." },
+    lext_rgb: { mode: "rgb", v: { bgAmt: 1, scnrM: "max", scnr: 0.3, teal: 1.0, tealSat: 1.4, sat: 1.3 },
+                hint: "Keeps the camera's own red/teal. Green here is real OIII, so SCNR stays low." },
+    custom:   { hint: "Your sliders stay as they are." }
+  };
+  let MODE = "rgb", STARS = "keep";
+  const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+                  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
 
   let SRC = null, PREV = null, STATS = null, MOSAIC = null, showBefore = false;
 
   /* ---------- parameters ---------- */
-  const sliders = ["bgAmt", "gR", "gG", "gB", "scnr", "teal", "tealSat", "target", "black", "sat"];
+  const sliders = ["bgAmt", "gR", "gG", "gB", "scnr", "teal", "tealSat", "haG", "o3G", "o3Hue", "starSize", "starSens", "target", "black", "sat"];
   function P() {
     const o = {};
     sliders.forEach(k => o[k] = parseFloat($(k).value));
     o.scnrM = $("scnrM").value;
     o.linear = $("linear").checked;
+    o.mode = MODE;
     return o;
   }
   function syncOutputs() {
@@ -1432,8 +1522,15 @@ canvas#hist { width: 100%; height: 90px; display: block; background: var(--void)
       : "Your image is already stretched (ASIAIR JPG), so only the black point applies. Lower it if the sky looks too dark.";
     sliders.forEach(k => {
       const v = parseFloat($(k).value);
-      $(k + "O").textContent = (k === "bgAmt" || k === "scnr" || k === "teal") ? Math.round(v * 100) + "%" : v.toFixed(2);
+      $(k + "O").textContent = (k === "bgAmt" || k === "scnr" || k === "teal" || k === "starSens") ? Math.round(v * 100) + "%"
+        : k === "starSize" ? v + " px"
+        : k === "o3Hue" ? (v < 0.35 ? "green" : v > 0.65 ? "blue" : "teal") : v.toFixed(2);
     });
+    $("starCtl").hidden = STARS === "keep";
+    document.querySelectorAll("[data-stars]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.stars === STARS)));
+    const hoo = MODE === "hoo";
+    $("stepBal").hidden = hoo; $("stepScnr").hidden = hoo; $("stepHoo").hidden = !hoo;
+    $("modeRgb").setAttribute("aria-pressed", String(!hoo)); $("modeHoo").setAttribute("aria-pressed", String(hoo));
   }
   function setGains(r, g, b) {
     $("gR").value = r.toFixed(2); $("gG").value = g.toFixed(2); $("gB").value = b.toFixed(2);
@@ -1488,6 +1585,95 @@ canvas#hist { width: 100%; height: 90px; display: block; background: var(--void)
     setGains(clamp(avg / sR), clamp(avg / sG), clamp(avg / sB));
   }
 
+  function autoHoo() {
+    if (!PREV || !STATS) return;
+    const img = PREV, n = img.w * img.h, [bR, bG, bB] = STATS.bg, bO = (bG + bB) / 2;
+    let sH = 0, sO = 0, cnt = 0;
+    for (let i = 0; i < n; i++) {
+      const r = img.r[i], g = img.g[i], b = img.b[i], L = (r + g + b) / 3;
+      if (L < STATS.l60 || L > STATS.l995 || Math.max(r, g, b) > 0.97) continue;
+      sH += r - bR; sO += (g + b) / 2 - bO; cnt++;
+    }
+    $("haG").value = 1;
+    $("o3G").value = (cnt > 20 && sO > 0 && sH > 0) ? Math.min(5, Math.max(0.5, sH / sO)).toFixed(2) : 1.6;
+  }
+  function setMode(m) { MODE = m; }
+  function applyPreset(key, auto) {
+    const pr = PRESETS[key] || PRESETS.custom;
+    $("presetHint").textContent = pr.hint;
+    store.set("ncb-preset", key);
+    if (!pr.v) return;
+    Object.entries(pr.v).forEach(([k, v]) => $(k).value = v);
+    setMode(pr.mode);
+    if (auto) { if (MODE === "hoo") autoHoo(); else autoGains("stars"); }
+  }
+
+  /* ---------- star removal (morphological opening + feathered mask) ---------- */
+  function minMax1D(src, dst, n, stride, off, r, isMax, buf, g, hh) {
+    const k = 2 * r + 1, N = n + 2 * r;
+    for (let i = 0; i < N; i++) { const j = i - r < 0 ? 0 : i - r >= n ? n - 1 : i - r; buf[i] = src[off + j * stride]; }
+    for (let i = 0; i < N; i++) g[i] = (i % k === 0) ? buf[i] : (isMax ? (g[i-1] > buf[i] ? g[i-1] : buf[i]) : (g[i-1] < buf[i] ? g[i-1] : buf[i]));
+    for (let i = N - 1; i >= 0; i--) hh[i] = (i === N - 1 || (i + 1) % k === 0) ? buf[i] : (isMax ? (hh[i+1] > buf[i] ? hh[i+1] : buf[i]) : (hh[i+1] < buf[i] ? hh[i+1] : buf[i]));
+    for (let i = 0; i < n; i++) { const a = hh[i], b = g[i + 2 * r]; dst[off + i * stride] = isMax ? (a > b ? a : b) : (a < b ? a : b); }
+  }
+  function minMax2D(src, w, h, r, isMax) {
+    const tmp = new Float32Array(w * h), out = new Float32Array(w * h), L = Math.max(w, h) + 2 * r + 2;
+    const buf = new Float32Array(L), g = new Float32Array(L), hh = new Float32Array(L);
+    for (let y = 0; y < h; y++) minMax1D(src, tmp, w, 1, y * w, r, isMax, buf, g, hh);
+    for (let x = 0; x < w; x++) minMax1D(tmp, out, h, w, x, r, isMax, buf, g, hh);
+    return out;
+  }
+  function boxBlur(src, w, h, r) {
+    if (r < 1) return src;
+    const tmp = new Float32Array(w * h), out = new Float32Array(w * h), k = 2 * r + 1;
+    for (let y = 0; y < h; y++) { let s = 0; const o = y * w;
+      for (let i = -r; i <= r; i++) s += src[o + Math.min(w - 1, Math.max(0, i))];
+      for (let x = 0; x < w; x++) { tmp[o + x] = s / k; s += src[o + Math.min(w - 1, x + r + 1)] - src[o + Math.max(0, x - r)]; } }
+    for (let x = 0; x < w; x++) { let s = 0;
+      for (let i = -r; i <= r; i++) s += tmp[Math.min(h - 1, Math.max(0, i)) * w + x];
+      for (let y = 0; y < h; y++) { out[y * w + x] = s / k; s += tmp[Math.min(h - 1, y + r + 1) * w + x] - tmp[Math.max(0, y - r) * w + x]; } }
+    return out;
+  }
+  function starless(img, r, sens, strength) {
+    const w = img.w, h = img.h, n = w * h, out = makeImg(w, h);
+    const fill = ["r", "g", "b"].map(c => boxBlur(minMax2D(minMax2D(img[c], w, h, r, false), w, h, r, true), w, h, Math.max(1, Math.round(r * 0.75))));
+    const d = new Float32Array(n);
+    for (let i = 0; i < n; i++) { const v = (img.r[i] + img.g[i] + img.b[i] - fill[0][i] - fill[1][i] - fill[2][i]) / 3; d[i] = v > 0 ? v : 0; }
+    // noise floor: median of the residual, from a sample
+    const samp = []; for (let i = 0; i < n; i += Math.max(1, (n / 20000) | 0)) samp.push(d[i]);
+    samp.sort((a, b) => a - b);
+    const t0 = Math.max(1e-5, samp[samp.length >> 1] * (7 - 6 * sens));
+    let m = new Float32Array(n);
+    for (let i = 0; i < n; i++) { const v = (d[i] - t0) / t0; m[i] = v <= 0 ? 0 : v >= 1 ? 1 : v; }
+    m = boxBlur(minMax2D(m, w, h, Math.max(1, Math.ceil(r / 2)), true), w, h, 1);   // grow over halos, then feather
+    // fill each star from the real pixels around it (normalized convolution), so brightness and texture match
+    const keep = new Float32Array(n); for (let i = 0; i < n; i++) keep[i] = 1 - m[i];
+    const R = r + 2, blur2 = a => boxBlur(boxBlur(a, w, h, R), w, h, R);
+    const wsum = blur2(keep);
+    const inpaint = ["r", "g", "b"].map((c, ci) => {
+      const t = new Float32Array(n), src = img[c];
+      for (let i = 0; i < n; i++) t[i] = src[i] * keep[i];
+      const num = blur2(t);
+      for (let i = 0; i < n; i++) t[i] = wsum[i] > 0.05 ? num[i] / wsum[i] : fill[ci][i];
+      return t;
+    });
+    for (let i = 0; i < n; i++) {
+      const a = m[i] * strength, b = 1 - a;
+      out.r[i] = img.r[i] * b + Math.min(img.r[i], inpaint[0][i]) * a;
+      out.g[i] = img.g[i] * b + Math.min(img.g[i], inpaint[1][i]) * a;
+      out.b[i] = img.b[i] * b + Math.min(img.b[i], inpaint[2][i]) * a;
+    }
+    return out;
+  }
+  let SL = { key: "", img: null };
+  function previewBase() {
+    if (STARS === "keep") return PREV;
+    const r = +$("starSize").value, sens = +$("starSens").value, st = STARS === "remove" ? 1 : 0.65;
+    const key = [PREV.w, PREV.h, r, sens, st].join("|");
+    if (SL.key !== key || SL.src !== PREV) SL = { key, src: PREV, img: starless(PREV, r, sens, st) };
+    return SL.img;
+  }
+
   /* ---------- the pipeline ---------- */
   function processImg(img, p, before) {
     const n = img.w * img.h, out = new Uint8ClampedArray(n * 4);
@@ -1507,10 +1693,18 @@ canvas#hist { width: 100%; height: 90px; display: block; background: var(--void)
     if (!isFinite(m) || m <= 0) m = 0.5;
     const m1 = m - 1, m2 = 2 * m - 1;
     const stretch = p.linear;
+    const hoo = !before && p.mode === "hoo";
+    const hu = p.o3Hue, gF = hu < 0.5 ? 1 : 1 - (hu - 0.5) * 1.2, bF = hu < 0.5 ? 0.4 + hu * 1.2 : 1;
+    const haK = p.haG, o3K = p.o3G;
     let gs = 0, rbs = 0, gs0 = 0, rbs0 = 0;
     const sigThr = STATS.l60;
     for (let i = 0, j = 0; i < n; i++, j += 4) {
       let R = img.r[i] - oR, G = img.g[i] - oG, B = img.b[i] - oB;
+      if (hoo) {
+        // dual-band split: red pixels = H-alpha, green+blue pixels = OIII
+        const ha = (R - bgRef) * haK, o3 = ((G + B) * 0.5 - bgRef) * o3K;
+        R = bgRef + ha; G = bgRef + o3 * gF; B = bgRef + o3 * bF;
+      } else {
       R = bgRef + (R - bgRef) * gR; G = bgRef + (G - bgRef) * gG; B = bgRef + (B - bgRef) * gB;
       const lim = useMax ? (R > B ? R : B) : (R + B) * 0.5;
       if (G > lim) {
@@ -1528,6 +1722,7 @@ canvas#hist { width: 100%; height: 90px; display: block; background: var(--void)
         const mid = (G + B) * 0.5, w = Math.min(1, (Math.min(G, B) - R) / (Math.max(G, B) - R + 1e-6));
         const k = 1 + (tealSat - 1) * w;
         R = mid + (R - mid) * k; G = mid + (G - mid) * (1 + (k - 1) * 0.3); B = mid + (B - mid) * (1 + (k - 1) * 0.3);
+      }
       }
       if ((img.r[i] + img.g[i] + img.b[i]) / 3 > sigThr) {
         gs += G - bgRef; rbs += (R + B) * 0.5 - bgRef;
@@ -1550,21 +1745,24 @@ canvas#hist { width: 100%; height: 90px; display: block; background: var(--void)
   }
 
   /* ---------- rendering ---------- */
-  let pending = false;
+  let pending = false, onDrawn = null;
   function schedule() { syncOutputs(); if (!pending) { pending = true; requestAnimationFrame(draw); } }
   function draw() {
     pending = false;
     if (!PREV) return;
-    const p = P(), res = processImg(PREV, p, showBefore);
+    const p = P(), res = processImg(showBefore ? PREV : previewBase(), p, showBefore);
     if (cv.width !== PREV.w || cv.height !== PREV.h) { cv.width = PREV.w; cv.height = PREV.h; }
     ctx.putImageData(new ImageData(res.data, PREV.w, PREV.h), 0, 0);
     $("badge").textContent = showBefore ? "ORIGINAL · STRETCH ONLY" : "PROCESSED";
     $("badge").classList.toggle("before", showBefore);
-    if (!showBefore) {
+    if (!showBefore && MODE === "hoo") {
+      $("roGreen").innerHTML = `<span class="good">HOO mode</span>`;
+    } else if (!showBefore) {
       const a = res.ratioAfter, b = res.ratioBefore, cls = Math.abs(a - 1) < 0.08 ? "good" : "warn";
       $("roGreen").innerHTML = `${isFinite(b) ? b.toFixed(2) : "–"} → <span class="${cls}">${isFinite(a) ? a.toFixed(2) : "–"}</span>`;
     }
     drawHist(res.data);
+    if (onDrawn) onDrawn();
   }
   function drawHist(data) {
     const hc = $("hist"), dpr = window.devicePixelRatio || 1, W = hc.clientWidth || 320, H = 90;
@@ -1593,7 +1791,7 @@ canvas#hist { width: 100%; height: 90px; display: block; background: var(--void)
     $("linear").checked = linear;
     $("info").textContent = label;
     $("exportBox").hidden = true;
-    showBg(); autoGains("stars"); schedule();
+    showBg(); autoGains("stars"); if (MODE === "hoo") autoHoo(); schedule();
   }
 
   /* ---------- Bayer ---------- */
@@ -1763,7 +1961,13 @@ canvas#hist { width: 100%; height: 90px; display: block; background: var(--void)
     if (!SRC) return;
     $("busy").textContent = `Rendering ${SRC.w}×${SRC.h}…`;
     await new Promise(r => setTimeout(r, 30));
-    const res = processImg(SRC, P(), false), c = document.createElement("canvas");
+    let base = SRC;
+    if (STARS !== "keep") {
+      $("busy").textContent = "Removing stars…"; await new Promise(r => setTimeout(r, 30));
+      const f = SRC.w / PREV.w;
+      base = starless(SRC, Math.max(1, Math.round(+$("starSize").value * f)), +$("starSens").value, STARS === "remove" ? 1 : 0.65);
+    }
+    const res = processImg(base, P(), false), c = document.createElement("canvas");
     c.width = SRC.w; c.height = SRC.h; c.getContext("2d").putImageData(new ImageData(res.data, SRC.w, SRC.h), 0, 0);
     c.toBlob(blob => {
       if (lastURL) URL.revokeObjectURL(lastURL);
@@ -1781,8 +1985,20 @@ canvas#hist { width: 100%; height: 90px; display: block; background: var(--void)
   $("autoGray").addEventListener("click", () => { autoGains("gray"); schedule(); });
   $("unity").addEventListener("click", () => { setGains(1, 1, 1); schedule(); });
   $("reset").addEventListener("click", () => {
-    Object.entries(DEFAULTS).forEach(([k, v]) => $(k).value = v); autoGains("stars"); schedule();
+    Object.entries(DEFAULTS).forEach(([k, v]) => $(k).value = v);
+    STARS = "keep";
+    const key = $("preset").value; applyPreset(key === "custom" ? "uvir" : key, true);
+    if (key === "custom") $("preset").value = "uvir";
+    schedule();
   });
+  $("preset").addEventListener("change", () => { applyPreset($("preset").value, true); schedule(); });
+  $("modeRgb").addEventListener("click", () => { setMode("rgb"); autoGains("stars"); schedule(); });
+  $("modeHoo").addEventListener("click", () => { setMode("hoo"); autoHoo(); schedule(); });
+  $("autoHoo").addEventListener("click", () => { autoHoo(); schedule(); });
+  document.querySelectorAll("[data-stars]").forEach(b => b.addEventListener("click", () => {
+    STARS = b.dataset.stars; $("busy").textContent = STARS === "keep" ? "" : "Removing stars…";
+    setTimeout(() => { schedule(); setTimeout(() => $("busy").textContent = "", 50); }, 20);
+  }));
   $("cmp").addEventListener("click", () => { showBefore = !showBefore; $("cmp").setAttribute("aria-pressed", String(showBefore)); schedule(); });
   $("file").addEventListener("change", e => { const f = e.target.files[0]; if (f) loadFile(f); e.target.value = ""; });
   const view = $("view");
@@ -1791,6 +2007,44 @@ canvas#hist { width: 100%; height: 90px; display: block; background: var(--void)
   view.addEventListener("drop", e => { e.preventDefault(); view.classList.remove("drag"); const f = e.dataTransfer.files[0]; if (f) loadFile(f); });
   window.addEventListener("resize", schedule);
 
+  /* ---------- tap-to-edit pop-up for touch screens ---------- */
+  const coarse = () => matchMedia("(pointer: coarse)").matches;
+  const fmt = (inp) => { const o = $(inp.id + "O"); return o ? o.textContent : inp.value; };
+  document.querySelectorAll(".row").forEach(row => {
+    const inp = row.querySelector('input[type="range"]'); if (!inp) return;
+    row.addEventListener("click", () => { if (coarse()) openSheet(inp, row.querySelector("label").textContent); });
+  });
+  function openSheet(inp, label) {
+    const start = inp.value, step = parseFloat(inp.step) || 0.01;
+    const bg = document.createElement("div"); bg.className = "sheet-bg";
+    bg.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="Change ${label}">
+      <canvas class="sheet-prev" id="sheetPrev" aria-label="Live preview"></canvas>
+      <h3><span>${label}</span><output id="sheetVal"></output></h3>
+      <input type="range" id="sheetRange" min="${inp.min}" max="${inp.max}" step="${inp.step}" value="${inp.value}" aria-label="${label}">
+      <div class="nudge"><button type="button" data-d="-10">−−</button><button type="button" data-d="-1">−</button><button type="button" data-d="1">+</button><button type="button" data-d="10">++</button></div>
+      <div class="acts"><button type="button" id="sheetCancel">Cancel</button><button type="button" class="primary" id="sheetDone">Done</button></div></div>`;
+    document.body.appendChild(bg);
+    const r = bg.querySelector("#sheetRange"), val = bg.querySelector("#sheetVal"), pv = bg.querySelector("#sheetPrev");
+    pv.width = cv.width; pv.height = cv.height;
+    onDrawn = () => { if (pv.width !== cv.width) { pv.width = cv.width; pv.height = cv.height; } pv.getContext("2d").drawImage(cv, 0, 0); };
+    onDrawn();
+    const sync = () => { inp.value = r.value; schedule(); requestAnimationFrame(() => val.textContent = fmt(inp)); };
+    sync();
+    r.addEventListener("input", sync);
+    bg.querySelectorAll(".nudge button").forEach(btn => btn.addEventListener("click", () => {
+      const v = Math.min(+r.max, Math.max(+r.min, parseFloat(r.value) + step * +btn.dataset.d));
+      r.value = v.toFixed(4); sync();
+    }));
+    const close = (keep) => { onDrawn = null; if (!keep) { inp.value = start; schedule(); } bg.remove(); };
+    bg.querySelector("#sheetCancel").addEventListener("click", () => close(false));
+    bg.querySelector("#sheetDone").addEventListener("click", () => close(true));
+    bg.addEventListener("click", e => { if (e.target === bg) close(false); });
+    r.focus();
+  }
+
+  const saved = store.get("ncb-preset");
+  $("preset").value = PRESETS[saved] ? saved : "triband";
+  applyPreset($("preset").value, false);
   setImage(makeSample(), "Example: synthetic nebula with an RGGB-style green cast. Open your own stack to replace it.", true);
 })();
 </script>
