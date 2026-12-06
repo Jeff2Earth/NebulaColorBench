@@ -1222,6 +1222,17 @@ h1 span { color: var(--accent); }
 .rig { font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
 .app { display: grid; grid-template-columns: minmax(0, 1fr) 350px; gap: 18px; align-items: start; }
 @media (max-width: 920px) { .app { grid-template-columns: minmax(0, 1fr); } }
+/* keep the picture in view while the controls scroll */
+@media (min-width: 921px) {
+  .app > .stage { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 12px); height: calc(100dvh - 24px - env(safe-area-inset-top, 0px)); align-content: start; overflow-y: auto; overscroll-behavior: contain; }
+  .app .view canvas { max-height: 62dvh; }
+}
+@media (max-width: 920px) {
+  .app > .stage { display: contents; }
+  .app { gap: 10px; }
+  .app .view { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20; min-height: 0; box-shadow: 0 8px 18px -6px rgba(0,0,0,0.85); }
+  .app .view canvas { max-height: 38dvh; }
+}
 
 .stage { min-width: 0; display: grid; gap: 10px; }
 .view {

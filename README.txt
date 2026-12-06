@@ -14,7 +14,7 @@ Hosting on GitHub Pages:
   4. Chrome menu > Add to Home screen > Install.
 
 Updating later: upload the new index.html and change VERSION in sw.js
-(for example ncb-v3 to ncb-v4) so installed copies pick up the change.
+(for example ncb-v4 to ncb-v5) so installed copies pick up the change.
 
 On a computer you can also just double-click index.html. Offline install
 needs the hosted version, because browsers don't install apps from files.
