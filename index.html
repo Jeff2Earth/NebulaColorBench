@@ -1240,6 +1240,10 @@ h1 span { color: var(--accent); }
   display: grid; place-items: center; min-height: 260px; overflow: hidden;
 }
 .view canvas { display: block; max-width: 100%; max-height: 74vh; width: auto; height: auto; }
+.view { touch-action: none; }
+.view canvas { transform-origin: 0 0; will-change: transform; }
+.zoom-badge { position: absolute; top: 10px; right: 10px; font-family: var(--font-mono); font-size: 11px; background: rgba(10,12,19,0.78);
+  border: 1px solid var(--line); color: var(--accent); padding: 3px 8px; border-radius: 4px; cursor: pointer; }
 .view.drag { outline: 2px dashed var(--accent); outline-offset: -8px; }
 .badge {
   position: absolute; top: 10px; left: 10px; font-family: var(--font-mono); font-size: 11px;
@@ -1346,6 +1350,7 @@ canvas#hist { width: 100%; height: 90px; display: block; background: var(--void)
       <div class="view" id="view">
         <canvas id="cv" width="10" height="10" aria-label="Processed image preview"></canvas>
         <div class="badge" id="badge">PROCESSED</div>
+        <button type="button" class="zoom-badge" id="zoomBadge" hidden>1.0× · reset</button>
         <div class="busy" id="busy"></div>
       </div>
       <div class="readouts">
@@ -1494,7 +1499,7 @@ canvas#hist { width: 100%; height: 90px; display: block; background: var(--void)
   "use strict";
   const $ = id => document.getElementById(id);
   const cv = $("cv"), ctx = cv.getContext("2d");
-  const PREVIEW_MAX = 1400;
+  const PREVIEW_MAX = 1800;
   const DEFAULTS = { bgAmt: 1, gR: 1, gG: 1, gB: 1, scnrM: "avg", scnr: 0.85, teal: 0.7, tealSat: 1.3, haG: 1, o3G: 1.6, o3Hue: 0.5, starSize: 7, starSens: 0.6, target: 0.17, black: 0.9, sat: 1.25 };
   const PRESETS = {
     uvir:     { mode: "rgb", v: { bgAmt: 1, scnrM: "avg", scnr: 0.5, teal: 0.4, tealSat: 1.0, sat: 1.2 },
@@ -1762,7 +1767,7 @@ canvas#hist { width: 100%; height: 90px; display: block; background: var(--void)
     pending = false;
     if (!PREV) return;
     const p = P(), res = processImg(showBefore ? PREV : previewBase(), p, showBefore);
-    if (cv.width !== PREV.w || cv.height !== PREV.h) { cv.width = PREV.w; cv.height = PREV.h; }
+    if (cv.width !== PREV.w || cv.height !== PREV.h) { cv.width = PREV.w; cv.height = PREV.h; if (typeof zReset === "function") zReset(); }
     ctx.putImageData(new ImageData(res.data, PREV.w, PREV.h), 0, 0);
     $("badge").textContent = showBefore ? "ORIGINAL · STRETCH ONLY" : "PROCESSED";
     $("badge").classList.toggle("before", showBefore);
@@ -2017,6 +2022,51 @@ canvas#hist { width: 100%; height: 90px; display: block; background: var(--void)
   view.addEventListener("dragleave", () => view.classList.remove("drag"));
   view.addEventListener("drop", e => { e.preventDefault(); view.classList.remove("drag"); const f = e.dataTransfer.files[0]; if (f) loadFile(f); });
   window.addEventListener("resize", schedule);
+
+  /* ---------- pinch / wheel zoom inside the picture window only ---------- */
+  const Z = { s: 1, tx: 0, ty: 0, w: 0, h: 0 };
+  const ptrs = new Map(); let pinch = null, lastTap = 0, lastPan = null;
+  function zApply() {
+    const W = cv.offsetWidth, H = cv.offsetHeight;
+    Z.s = Math.min(10, Math.max(1, Z.s));
+    Z.tx = Math.min(0, Math.max(W * (1 - Z.s), Z.tx));
+    Z.ty = Math.min(0, Math.max(H * (1 - Z.s), Z.ty));
+    cv.style.transform = Z.s === 1 ? "" : `translate(${Z.tx}px,${Z.ty}px) scale(${Z.s})`;
+    $("zoomBadge").hidden = Z.s === 1;
+    $("zoomBadge").textContent = Z.s.toFixed(1) + "× · reset";
+  }
+  function zReset() { Z.s = 1; Z.tx = 0; Z.ty = 0; zApply(); }
+  function local(e) { const r = view.getBoundingClientRect(); return { x: e.clientX - r.left - cv.offsetLeft, y: e.clientY - r.top - cv.offsetTop }; }
+  function zoomAt(pt, ns) { const k = Math.min(10, Math.max(1, ns)) / Z.s; Z.tx = pt.x - (pt.x - Z.tx) * k; Z.ty = pt.y - (pt.y - Z.ty) * k; Z.s *= k; zApply(); }
+  view.addEventListener("pointerdown", e => {
+    if (e.target.closest("button")) return;
+    view.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, local(e));
+    if (ptrs.size === 2) {
+      const [a, b] = [...ptrs.values()];
+      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, s: Z.s, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, tx: Z.tx, ty: Z.ty };
+      lastPan = null;
+    } else if (ptrs.size === 1) {
+      lastPan = local(e);
+      const now = Date.now();
+      if (now - lastTap < 300) { if (Z.s > 1) zReset(); else zoomAt(lastPan, 3); lastTap = 0; } else lastTap = now;
+    }
+  });
+  view.addEventListener("pointermove", e => {
+    if (!ptrs.has(e.pointerId)) return;
+    ptrs.set(e.pointerId, local(e));
+    if (pinch && ptrs.size >= 2) {
+      const [a, b] = [...ptrs.values()];
+      const ns = Math.min(10, Math.max(1, pinch.s * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d)), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      Z.tx = mx - (pinch.mx - pinch.tx) * (ns / pinch.s); Z.ty = my - (pinch.my - pinch.ty) * (ns / pinch.s); Z.s = ns; zApply();
+    } else if (lastPan && Z.s > 1) {
+      const q = local(e); Z.tx += q.x - lastPan.x; Z.ty += q.y - lastPan.y; lastPan = q; zApply();
+    }
+  });
+  const up = e => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = null; if (ptrs.size === 1) lastPan = [...ptrs.values()][0]; if (!ptrs.size) lastPan = null; };
+  view.addEventListener("pointerup", up); view.addEventListener("pointercancel", up);
+  view.addEventListener("wheel", e => { e.preventDefault(); zoomAt(local(e), Z.s * Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
+  $("zoomBadge").addEventListener("click", zReset);
+  window.addEventListener("resize", () => zApply());
 
   /* ---------- tap-to-edit pop-up for touch screens ---------- */
   const coarse = () => matchMedia("(pointer: coarse)").matches;
